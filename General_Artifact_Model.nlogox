@@ -9,7 +9,11 @@ breed [artifacts artifact]
 undirected-link-breed [roads road]
 
 roads-own [
-  distance
+  speed
+]
+
+locations-own [
+  production-source?
 ]
 
 to setup
@@ -17,7 +21,7 @@ to setup
   
   create-network
   
-  ; Create transporters in usage centers
+  spawn-people
   
   reset-ticks
 end
@@ -27,18 +31,34 @@ to create-network
   
   ; A random, preferential attachment road network
   nw:generate-preferential-attachment locations roads 40 1 [ 
-    set color red
+    set color blue
+    set shape "house"
     setxy random-xcor random-ycor
     set size 2
+    set production-source? false
   ]
   
-   repeat 5 [layout-spring locations roads 0.2 15 6]
+  ; Random radial layout simulates a realistic road map with connections between major centers
+  layout-radial locations roads (location 0)
   
-  ; TODO Randomly set network weights
-  
-  ; TODO Select produciton centers
+  ; Select random produciton centers
+  ask n-of 5 locations [
+    set color red 
+    set production-source? true
+    set shape "star"
+  ]
 end
 
+to spaw-people
+  ask locations with [production-source? = false] [
+    let population (count my-roads * 2) + (random 4) - 2
+    
+    hatch-transporters population [
+      set shape "person"
+      set color green
+    ]
+  ]
+end
 
 to go 
   ; TODO send transporters from towns that need resources
