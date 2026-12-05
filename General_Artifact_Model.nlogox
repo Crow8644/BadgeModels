@@ -14,8 +14,8 @@ undirected-link-breed [roads road]
 undirected-link-breed [holdings holding] ; Will connect people and artifacts they are moving
 
 roads-own [
-  my-distance
-  speed
+  speed       ; Represents the roughness or difficulty of terrain
+  travel-time ; The link's weight, calculated from speed and length
 ]
 
 locations-own [
@@ -25,10 +25,10 @@ locations-own [
 ]
 
 transporters-own [
-  travelling?
-  home-loc
-  goal-loc
-  next-loc
+  travelling? ; Whether or not this agent is currently travelling
+  home-loc    ; The agent number of home location
+  goal-loc    ; The end goal of current journey
+  next-loc    ; The next step in the travel algorithm
 ]
 
 artifacts-own [
@@ -38,7 +38,6 @@ artifacts-own [
   uses
   lost?
   loss-type
-  broken?
   claimed?
 ]
 
@@ -91,7 +90,7 @@ to create-map
   ; Defaults for roads
   ask roads [
     set speed 1
-    set my-distance link-length
+    set travel-time link-length * speed
   ]
 end
 
@@ -112,6 +111,8 @@ to spawn-people
 end
 
 to go 
+  ui-updates
+  
   replenish-stock
   
   send-transporters
@@ -123,19 +124,27 @@ to go
       let location-id ([who] of myself)
       let available-artifacts get-stock location-id
       
+      move-to myself ; Prevents carrying distance from being slightly off
+      
       if count available-artifacts != 0 [
         create-holding-with one-of available-artifacts [ tie ]
+        ask my-holdings [
+          ask other-end [
+            set claimed? true 
+          ]
+        ]
       ]
       set goal-loc home-loc ; Sends transporters home after one chance to get something
     ]
   ]
   
-  ; TODO step through traveling transporters and their shortest routes
   move-travelling-transporters
+
+  drop-off-artifacts ; Travellers give artifacts to their communities
   
-  ; TODO travellers give artifacts to their communities
+  use-artifacts
   
-  ; TODO use and wear down artifacts
+  post-deposition-process
   
   tick
 end
@@ -149,14 +158,15 @@ to replenish-stock
       set size 0.5
       set color violet
       set lost? false
-      set broken? false
       set origin-loc [who] of myself
       set origin-time ticks
       set claimed? false
       if random-float 100 < defect-chance [ ; Some amount of created stock will be manufacturing defects
         set lost? true
         set loss-type "defect"
-        set hidden? true
+        if not show-deposited-artifacts [
+          set hidden? true
+        ]
         set deposition-time ticks
       ]
     ]
@@ -166,7 +176,7 @@ end
 to send-transporters
   ;; All towns that need resources send transporters
   ask locations with [production-source? = false] [
-    let available-artifacts count artifacts-here with [lost? = false] ; This is the one case where it's okay if things overlap
+    let available-artifacts count artifacts-here with [lost? = false] ; In this case it's okay if locations overlap, they can share artifacts
     let current-travelling count transporters with [travelling? = true and home-loc = [who] of myself]
     
     let items-needed ceiling(population / 3) - (available-artifacts + current-travelling)
@@ -175,7 +185,7 @@ to send-transporters
       let available-transporters (transporters-here with [home-loc = [who] of myself and travelling? = false])
       
       if count available-transporters > 0 [
-        let target min-one-of active-sources [nw:weighted-distance-to myself my-distance]
+        let target min-one-of active-sources [nw:weighted-distance-to myself travel-time] ; Targets the closest production center
         ask one-of available-transporters [
           set travelling? true
           set goal-loc ([who] of target)
@@ -187,6 +197,7 @@ to send-transporters
 end
 
 to move-travelling-transporters
+  ;; Transporters move following their shortest routes
   ask transporters with [travelling?] [
     ; Update next location if current one has been reached
     if member? (location next-loc) locations-here [
@@ -194,7 +205,8 @@ to move-travelling-transporters
       if next-loc != goal-loc [
         let travel-map []
         ask (location next-loc) [
-          set travel-map nw:turtles-on-weighted-path-to (location [goal-loc] of myself) my-distance
+          ; nw caches the shortest path calculations, so we can call it a bunch
+          set travel-map nw:turtles-on-weighted-path-to (location [goal-loc] of myself) travel-time
         ]
         
         set next-loc [who] of (item 1 travel-map)
@@ -208,6 +220,79 @@ to move-travelling-transporters
       face (location next-loc)
       fd movement-speed
     ]
+    
+    ;; Chance to loose artifacts in transport
+    if count my-holdings > 0 [
+      ask my-holdings [
+        if random-float 1 < (loss-rate / 1000) [
+          ask both-ends with [breed = artifacts] [
+            set lost? true
+            set loss-type "lost in transport"
+            set deposition-time ticks
+            if not show-deposited-artifacts [
+              set hidden? true
+            ]
+          ]
+          die
+        ]
+      ]
+    ]
+  ]
+end
+
+to drop-off-artifacts
+  ;; This runs to end transporters' journeies
+  ask transporters with [travelling? = true and goal-loc = home-loc and distance (location home-loc) = 0] [ ; Have completed their journey
+    set travelling? false
+    
+    if count my-holdings > 0 [
+      ask my-holdings [die]
+    ]
+  ]
+end
+
+to use-artifacts
+  ask transporters with [travelling? = false] [
+    if count artifacts-here with [lost? = false] > 0 [
+      ask one-of artifacts-here with [lost? = false] [
+        set uses uses + 1
+        
+        ;; TODO: Chance to break
+        if random 2000 < (uses * rate-of-wear) [
+          set lost? true
+          set loss-type "broken"
+          set deposition-time ticks
+          if not show-deposited-artifacts [
+            set hidden? true
+          ]
+        ]
+      ]
+    ]
+  ]
+end
+
+to post-deposition-process
+  ;; This procedure should model what happens to artifacts that have already been lost
+  ;; In this case, we move freshly deposited artifacts slightly to model soil and settling
+  
+  ask artifacts with [lost?] [
+    if ticks - deposition-time < 40 [
+      rt random 360
+      fd random-float 0.15
+    ]
+  ]
+end
+
+to ui-updates
+  ifelse show-deposited-artifacts [
+    ask artifacts with [lost?] [
+      set hidden? false
+    ]
+  ] 
+  [
+    ask artifacts with [lost?] [
+      set hidden? true
+    ]
   ]
 end
 
@@ -215,16 +300,17 @@ end
 ; NOTE: to calculate shortest paths use `link-length`]]></code>
   <widgets>
     <view x="35" wrappingAllowedX="false" y="25" frameRate="30.0" minPycor="-32" height="594" showTickCounter="true" patchSize="9.08" fontSize="10" wrappingAllowedY="false" width="594" tickCounterLabel="ticks" maxPycor="32" updateMode="0" maxPxcor="32" minPxcor="-32"></view>
-    <slider x="740" step="0.1" y="50" max="25" width="250" display="defect-chance" height="50" min="0" direction="Horizontal" default="0.5" variable="defect-chance" units="%"></slider>
-    <slider x="740" step="1" y="170" max="100" width="250" display="rate-of-wear" height="50" min="0" direction="Horizontal" default="31.0" variable="rate-of-wear"></slider>
-    <slider x="740" step="1" y="110" max="20" width="250" display="loss-rate" height="50" min="0" direction="Horizontal" default="5.0" variable="loss-rate" units="losses per 1000 travel days"></slider>
+    <slider x="740" step="0.1" y="50" max="25" width="250" display="defect-chance" height="50" min="0" direction="Horizontal" default="21.7" variable="defect-chance" units="%"></slider>
+    <slider x="740" step="1" y="170" max="10" width="250" display="rate-of-wear" height="50" min="1" direction="Horizontal" default="4.0" variable="rate-of-wear"></slider>
+    <slider x="740" step="1" y="110" max="20" width="250" display="loss-rate" height="50" min="0" direction="Horizontal" default="18.0" variable="loss-rate" units="losses per 1000 travel days"></slider>
     <button x="650" y="135" height="40" disableUntilTicks="false" forever="true" kind="Observer" width="55">go</button>
     <button x="650" y="80" height="40" disableUntilTicks="false" forever="false" kind="Observer" width="55">go
 </button>
     <button x="650" y="25" height="40" disableUntilTicks="false" forever="false" kind="Observer" width="55">setup</button>
     <note x="740" y="20" backgroundDark="0" fontSize="14" width="150" markdown="false" height="26" textColorDark="-1" textColorLight="-16777216" backgroundLight="0">Artifact Properties</note>
     <note x="1005" y="15" backgroundDark="0" fontSize="14" width="150" markdown="false" height="26" textColorDark="-1" textColorLight="-16777216" backgroundLight="0">Transporter Properties</note>
-    <slider x="1010" step="0.5" y="50" max="8" width="270" display="movement-speed" height="50" min="0.5" direction="Horizontal" default="3.0" variable="movement-speed" units="max patches per day"></slider>
+    <slider x="1010" step="0.5" y="50" max="8" width="270" display="movement-speed" height="50" min="0.5" direction="Horizontal" default="1.5" variable="movement-speed" units="max patches per day"></slider>
+    <switch x="740" y="230" height="40" on="true" variable="show-deposited-artifacts" width="180" display="show-deposited-artifacts"></switch>
   </widgets>
   <info>## WHAT IS IT?
 
