@@ -1,0 +1,34 @@
+
+<experiments>
+  <experiment name="basic-patterns" repetitions="100" sequentialRunOrder="true" runMetricsEveryStep="true" timeLimit="2000">
+    <setup>setup</setup>
+    <go>go</go>
+    <metrics>
+      <metric>count artifacts with [lost?]</metric>
+      <metric>median-artifact-travel-distance</metric>
+    </metrics>
+    <constants>
+      <enumeratedValueSet variable="loss-rate">
+        <value value="6"></value>
+      </enumeratedValueSet>
+      <enumeratedValueSet variable="number-of-locations">
+        <value value="40"></value>
+      </enumeratedValueSet>
+      <enumeratedValueSet variable="agent-scale">
+        <value value="1.5"></value>
+      </enumeratedValueSet>
+      <enumeratedValueSet variable="rate-of-wear">
+        <value value="4"></value>
+      </enumeratedValueSet>
+      <enumeratedValueSet variable="defect-chance">
+        <value value="6"></value>
+      </enumeratedValueSet>
+      <enumeratedValueSet variable="movement-speed">
+        <value value="3"></value>
+      </enumeratedValueSet>
+      <enumeratedValueSet variable="number-of-production-sites">
+        <value value="6"></value>
+      </enumeratedValueSet>
+    </constants>
+  </experiment>
+</experiments>
